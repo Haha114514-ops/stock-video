@@ -22,9 +22,4 @@
 | `build_v4.py` / `web_template_ep03.html` / `gsap.min.js` | 纸面科普线（竖屏 GSAP 逐帧） |
 | `build_v3.py` | 纸面线快速版（静态状态图硬切） |
 
-模板在 `../templates/`：`故事模板.md`（先算后写）、`video_skeleton.py`（分镜骨架，不带任何一期的章节）。
-
-## 51号旧暗色管线（停用，仅保留查阅）
-
-`build_all.py`、`theme.py`、`theme_base36.py`、`gate_check.py`、`cue_timing_check.py`、`fullframe_accept.py`、`regression_check.py`、`baseline_frame_compare.py`、`make_checklist.py`、`qa_video.py`、`subs.py`、`calibrate.py`。
-停用原因见 CHANGELOG 52号。旧版 README 在作者本机备份，不在仓库里。
+模板在 `../templates/`：`故事模板.md`（先算后写）、`文字方案模板.md`、`子代理任务书.md`、`video_skeleton.py`（分镜骨架，不带任何一期的章节）。
