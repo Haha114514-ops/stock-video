@@ -66,7 +66,9 @@ lab = lambda d: d[:7] + ('年' if d in ann else '中')
 def piv(df):
     df = df[df.d.isin(COLS)]
     order = df.drop_duplicates('STD_ITEM_NAME').sort_values('STD_ITEM_CODE').STD_ITEM_NAME.tolist()
-    t = df.pivot_table(index='STD_ITEM_NAME', columns='d', values='AMOUNT', aggfunc='first') / 1e8
+    t = df.pivot_table(index='STD_ITEM_NAME', columns='d', values='AMOUNT', aggfunc='first')
+    mask = ~t.index.astype(str).str.startswith('每股')   # 每股基本盈利 / 每股摊薄盈利等本身是元，不除以 1e8
+    t.loc[mask] = t.loc[mask] / 1e8
     t = t.reindex(order)
     return t[(t.fillna(0) != 0).any(axis=1)]
 
@@ -80,11 +82,15 @@ def g(t, k, c):
     if t is None or k is None or c not in t.columns: return None
     v = t.loc[k, c]; return None if pd.isna(v) else float(v)
 
+def f3(x): return '-' if x is None or pd.isna(x) else f'{x:,.3f}'
+
 def table(t, title, extra=()):
     cols = [c for c in COLS if c in t.columns]
-    w(f'### {title}（亿元人民币；东财折算，中期未经审计，"中"= 中期累计）')
+    w(f'### {title}（亿元人民币；东财折算，中期未经审计，"中"= 中期累计；"每股…"项单位为元）')
     w('| 科目 | ' + ' | '.join(lab(c) for c in cols) + ' |'); w('|---' * (len(cols) + 1) + '|')
-    for k in t.index: w(f'| {k} | ' + ' | '.join(f1(g(t, k, c)) for c in cols) + ' |')
+    for k in t.index:
+        fmt = f3 if str(k).startswith('每股') else f1
+        w(f'| {k} | ' + ' | '.join(fmt(g(t, k, c)) for c in cols) + ' |')
     for nm, fn in extra: w(f'| **{nm}** | ' + ' | '.join(fn(c) for c in cols) + ' |')
     w()
 
@@ -209,24 +215,31 @@ if FX is None and fxf is not None and len(fxf) and cut is not None:
 perp = BS is not None and any(re.search(r'永续|永久|其他权益工具|资本证券', k) for k in BS.index)
 if ind is not None and pr is not None and mc is not None and len(mc) and IS is not None:
     ind['d'] = ind.REPORT_DATE.astype(str).str[:10]
-    px = pr[pr['日期'] <= cut]['收盘'].iloc[-1]; mcap = mc.value.iloc[-1]; sh = mcap / px   # 亿股
+    mcap = mc.value.iloc[-1]; mcap_d = mc.date.iloc[-1]
+    pr_mc = pr[pr['日期'] <= mcap_d]
+    px_mc = pr_mc['收盘'].iloc[-1] if len(pr_mc) else pr[pr['日期'] <= cut]['收盘'].iloc[-1]
+    px_cut = pr[pr['日期'] <= cut]['收盘'].iloc[-1]
+    sh = mcap / px_mc   # 用市值同一天收盘价反推股数（亿股），避免百度市值日与截止日错配
+    mcap_cut = px_cut * sh
     eps, eps_src = ttm(dict(zip(ind.d, ind.BASIC_EPS)))
     par_all = FIN['利润表'][FIN['利润表'].STD_ITEM_NAME == par] if par else None
     hold, hold_src = ttm(dict(zip(par_all.d, par_all.AMOUNT / 1e8))) if par_all is not None and len(par_all) else (None, '')
     w(f'### PE 两种口径（{"有永续 / 其他权益工具，用普通股东口径" if perp else "资产负债表里没有永续科目；两种口径差得多时查股数变动（配股、重组发股）或报告里的其他权益工具"}）')
-    w(f'- 股数 ≈ 市值 {mcap} 亿港元 / 股价 {px} = {sh:.1f} 亿股；汇率 ' + (f'1 港元 = {FX:.4f} 元人民币' if FX else '缺（跑新版 fetch_hk.py 出 fx.csv，或加 --fx）'))
+    w(f'- 股数 ≈ 市值 {mcap} 亿港元（{mcap_d.date()}） / 同日收盘价 {px_mc} = {sh:.2f} 亿股；截止日折算市值 {mcap_cut:.1f} 亿港元；汇率 ' + (f'1 港元 = {FX:.4f} 元人民币' if FX else '缺（跑新版 fetch_hk.py 出 fx.csv，或加 --fx）'))
     if hold is not None:
-        w(f'- 股东应占溢利 TTM（{hold_src}）{hold:.1f} 亿元' + (f' → PE {mcap * FX / hold:.1f} 倍' if FX and hold > 0 else '（≤0 或缺汇率，不算 PE）'))
+        w(f'- 股东应占溢利 TTM（{hold_src}）{hold:.1f} 亿元' + (f' → PE {mcap_cut * FX / hold:.1f} 倍' if FX and hold > 0 else '（≤0 或缺汇率，不算 PE）'))
     if eps is not None:
         com = eps * sh
-        w(f'- 普通股东利润 TTM = 每股基本盈利（{eps_src}）{eps:.4f} × {sh:.1f} 亿股 = {com:.1f} 亿元' + (f' → PE **{mcap * FX / com:.1f} 倍**' if FX and com > 0 else '（≤0 或缺汇率，不算 PE）'))
+        w(f'- 普通股东利润 TTM = 每股基本盈利（{eps_src}）{eps:.4f} × {sh:.2f} 亿股 = {com:.1f} 亿元' + (f' → PE **{mcap_cut * FX / com:.1f} 倍**' if FX and com > 0 else '（≤0 或缺汇率，不算 PE）'))
         if hold is not None: w(f'  - 差额 {hold - com:.1f} 亿元 ≈ 永续 / 其他权益工具持有人应占（每股盈利按报告币种；人民币列报的公司即人民币，非人民币列报先核对币种）')
     w()
 
 if pr is not None:
     p = pr[pr['日期'] <= cut]; lastd = p['日期'].iloc[-1]; y1 = p[p['日期'] > lastd - pd.Timedelta(days=365)]
+    hi_c, lo_c = y1.loc[y1['收盘'].idxmax()], y1.loc[y1['收盘'].idxmin()]
     hi, lo = y1.loc[y1['最高'].idxmax()], y1.loc[y1['最低'].idxmin()]
-    w(f'## 股价（港元，不复权）'); w(f'- 截止 {lastd.date()} 收 {p["收盘"].iloc[-1]}；近一年最高 {hi["最高"]}（{hi["日期"].date()}）最低 {lo["最低"]}（{lo["日期"].date()}）；一年前收 {y1["收盘"].iloc[0]}')
+    w(f'## 股价（港元，不复权）')
+    w(f'- 截止 {lastd.date()} 收 {p["收盘"].iloc[-1]}；近一年收盘最高 {hi_c["收盘"]}（{hi_c["日期"].date()}）最低 {lo_c["收盘"]}（{lo_c["日期"].date()}）〔盘中最高 {hi["最高"]} / 最低 {lo["最低"]}〕；一年前收 {y1["收盘"].iloc[0]}')
     w('- 年结日收盘：' + '，'.join(f'{a[:7]} {p[p["日期"] <= a]["收盘"].iloc[-1]}' for a in ann[-6:] if (p['日期'] <= a).any()))
     fx = csv('fx.csv')
     if fx is not None and len(fx):

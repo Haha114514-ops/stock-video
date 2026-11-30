@@ -439,6 +439,14 @@ def cut(pdf, outdir, title, extra=()):
     text = pdf_text(pdf); pg = Pages(text)
     w = lambda name, s: open(os.path.join(outdir, f'{title}_{name}.txt'), 'w', encoding='utf-8').write(s)
     w('全文', text)
+    # 检测无文字层 / 扫描版 PDF（平均每页有效字数极少时明确报警，避免静默切出空段）
+    n_pg = pg.no[-1] if pg.no else 0
+    body_chars = len(re.sub(r'\s+', '', PAGE_RE.sub('', text)))
+    if n_pg >= 1 and (body_chars < 100 or body_chars / n_pg < 30):
+        warn = f'PDF 几乎无文字层（{n_pg} 页共 {body_chars} 字，平均每页 {body_chars // n_pg} 字），疑似扫描版，需 OCR 后再读。'
+        L = [f'# {title} 目录索引', '', f'> **警告**：{warn}', '', f'原文：`{title}_全文.txt`（仅含页标）。']
+        open(os.path.join(outdir, f'{title}_目录索引.md'), 'w', encoding='utf-8').write('\n'.join(L) + '\n')
+        return f'{title} 【警告：{warn}】'
     got, miss, trunc, loose = [], [], [], []
     hk = is_hk(text)
 

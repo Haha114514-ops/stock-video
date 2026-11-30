@@ -39,8 +39,8 @@ VERIFY = r'连续|首次|第一次|头一回|通常|一向|历来|向来|拐点|
 COMPARE = r'比.{1,12}(多|少|高|低|快|慢)'
 EXTRAP = r'年化|照这个速度|推全年|全年(会|能|大概|可能)'
 CHEAP = r'便宜|(?<![宝珍富昂名])贵(?![州阳宾细金重])'
-# 不是估值意义上的"便宜 / 贵"：名贵、贵细（药材）、昂贵、便宜品种 / 便宜货、借钱变贵（利率）、疑问句"便宜吗？""贵不贵"
-NOT_CHEAP = r'名贵|贵细|昂贵|便宜(?:的)?(?:品种|货|产品|房子|药)|(?:借钱|融资|贷款|利息|资金|成本)\S{0,3}贵|便宜吗|贵吗|贵不贵|便不便宜|算不算便宜|是不是(?:真)?便宜'
+# 不是估值意义上的"便宜 / 贵"：名贵、贵细（药材）、昂贵、便宜品种 / 便宜货、借钱变贵（利率）、捡便宜、疑问句"便宜吗？""贵不贵"
+NOT_CHEAP = r'名贵|贵细|昂贵|便宜(?:的)?(?:品种|货|产品|房子|药)|(?:借钱|融资|贷款|利息|资金|成本)\S{0,3}贵|[捡占](?:了)?便宜|便宜吗|贵吗|贵不贵|便不便宜|算不算便宜|是不是(?:真)?便宜'
 
 
 def clean(s):
@@ -166,16 +166,33 @@ def statements(md, chs, lines):
     return must, check, show
 
 
-def judge(md, chs, lines):
-    """判断标准（补丁二十八）：总览要写一行；"便宜 / 不贵 / 贵"都指它；先算再写的词；外推前看季节性 → (必须改, 要核)"""
+def judge(md, chs, lines, pics=()):
+    """判断标准（补丁二十八）：总览要写一行；"便宜 / 不贵 / 贵"都指它（含总览主线和画面金句）；先算再写的词；外推前看季节性 → (必须改, 要核)"""
     must, check = [], []
     m = re.search(r'^-\s*判断标准[^：:\n]*[：:][ \t]*(.*)$', md, re.M)
     if not m or len(clean(m.group(1))) < 6:
         must.append('总览的"判断标准"没填：照 故事.md 推理表下那一行写——看哪个指标、参照谁、为什么；先用参照的估值倍数反推"持平线"，再定"不贵""便宜"两条线，各对应多少倍（方法与口径 §2）')
     cheap = [f'{chs[si][0]}章{li + 1}句' for si, rows in enumerate(lines) for li, s in enumerate(rows)
              if re.search(CHEAP, re.sub(NOT_CHEAP, '', s))]
+    ml = re.search(r'^-\s*主线[^：:\n]*[：:][ \t]*(.*)$', md, re.M)
+    if ml and re.search(CHEAP, re.sub(NOT_CHEAP, '', ml.group(1))):
+        cheap.insert(0, '总览主线')
+    for si, p in enumerate(pics):
+        if re.search(r'金句', p) and re.search(CHEAP, re.sub(NOT_CHEAP, '', p)):
+            cheap.append(f'{chs[si][0]}章画面金句')
     if cheap:
-        check.append(f'念到"便宜 / 不贵 / 贵"的 {len(cheap)} 句（{"、".join(cheap)}）：每句都是判断标准那个意思吗？只是某个倍数低就说"市净率低"，不说"便宜"')
+        check.append(f'念到"便宜 / 不贵 / 贵"的 {len(cheap)} 处（{"、".join(cheap)}）：每处都是判断标准那个意思吗？只是某个倍数低就说"市净率低"，不说"便宜"')
+    # 核对总览章节表的句数与正文实际句数是否同步
+    ov_sec = re.split(r'^##\s+', md, flags=re.M)
+    ov = next((s for s in ov_sec if s.startswith('一、')), '')
+    actual = {int(no): len(rows) for no, _, rows in chs}
+    for line in ov.splitlines():
+        if not line.strip().startswith('|'): continue
+        cs = [c.strip() for c in line.strip().strip('|').split('|')]
+        if len(cs) >= 3 and cs[0].isdigit() and cs[2].isdigit():
+            ci, cnt = int(cs[0]), int(cs[2])
+            if ci in actual and actual[ci] != cnt:
+                check.append(f'总览章节表第 {ci:02d} 章写 {cnt} 句，正文实际 {actual[ci]} 句（改稿后总览未同步）')
     seasonal = '季节' in md
     for si, rows in enumerate(lines):
         for li, s in enumerate(rows):
@@ -234,7 +251,7 @@ def main():
     must += bm; check += bc
     sm, sc_, big3 = statements(md, chs, lines)
     must += sm; check += sc_; biz += big3
-    jm, jc = judge(md, chs, lines)
+    jm, jc = judge(md, chs, lines, pics)
     must += jm; check += jc
 
     # 未经审计：第一次念到标了"未经审计"的数时，前面（含这句）要说过

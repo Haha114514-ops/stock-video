@@ -133,10 +133,12 @@ def flat_paths(o, pre='', acc=None):
     acc = [] if acc is None else acc
     if isinstance(o, dict):
         for k, v in o.items():
-            if k in ('labels', 'quotes', 'series', 'price'): continue     # 说法本身、画图用的长序列不参与匹配
-            flat_paths(v, f'{pre}.{k}' if pre else str(k), acc)
+            ks = str(k)
+            if ks in ('labels', 'quotes', 'series', 'price') or ks.endswith('_ser') or ks.endswith('_series'): continue     # 说法本身、画图用的长序列不参与匹配
+            flat_paths(v, f'{pre}.{ks}' if pre else ks, acc)
     elif isinstance(o, list):
-        if all(isinstance(v, (int, float)) or v is None for v in o): return acc     # 一串数是序列（画图用），不参与配对
+        if not o or all(isinstance(v, (int, float)) or v is None for v in o): return acc     # 一串数是序列（画图用），不参与配对
+        if len(o) > 15 and all(isinstance(v, list) and len(v) == 2 for v in o[:10]): return acc  # [[日期, 值], ...] 序列不参与配对
         for i, v in enumerate(o): flat_paths(v, f'{pre}.{i}', acc)
     elif isinstance(o, (int, float)) and not isinstance(o, bool):
         acc.append((pre, float(o)))
@@ -238,6 +240,8 @@ def label_table(lines_by_scene, facts):
         for li, s in enumerate(lines):
             s = norm(s)
             for m, n in _nums(s):
+                if n == '100' and re.search(r'每\s*(?:卖|收|花|赚)?\s*$', s[max(0, m.start() - 4):m.start()]):
+                    continue                                                           # "每 100 元 / 每卖 100 块"是举例基数，不配 facts
                 ctx = s[max(0, m.start() - 16):m.start()] + n + s[m.end():m.end() + 3]     # 说法常在前一个逗号之前（"一年前，……6.71"）
                 ks = matches(n, paths, labels, spoken_unit(s, m), s[max(0, m.start() - 24):m.end() + 6])
                 if not ks: continue
@@ -272,7 +276,7 @@ def redlines(lines_by_scene, pics):
                 if m.group() == '目标价' and re.search(r'(非|不是|不)$', s[max(0, m.start() - 2):m.start()]):
                     continue
                 out.append(f'第 {si:02d} 章第 {li + 1} 句念了「{m.group()}」：像买卖建议或目标价（红线 5）')
-        if any('参考价' in s for s in lines) and '非目标价' not in (pics[si] if si < len(pics) else ''):
+        if any('参考价' in s for s in lines) and not re.search(r'(?:非|不是|并非|均非|都不是)目标价', pics[si] if si < len(pics) else ''):
             out.append(f'第 {si:02d} 章旁白讲了参考价，画面上没有"非目标价"角注（红线 3）')
     return out
 
@@ -304,8 +308,12 @@ def main():
     except Exception as e: print('对口型检查失败：', e); chk = None
 
     def chap(x): return max(i for i, s in enumerate(sc) if s['off'] <= x + 1e-6)
+    prev_note = []
+    pv_p, vp_p = os.path.join(root, 'output', 'preview_sheet.png'), os.path.join(root, 'video.py')
+    if os.path.exists(pv_p) and os.path.exists(vp_p) and os.path.getmtime(pv_p) + 2 < os.path.getmtime(vp_p):
+        prev_note = ['- 注：`output/preview_sheet.png` 早于 `video.py` 最后修改时间（改完硬伤只跑了 check），看画面请以本目录新抽的 `ch_XX.png` 为准。']
     L = [f'# 审片包：{os.path.basename(root)}', '',
-         f'- 成片：`{video}`，{mmss(total)}（{total:.0f} 秒），{len(sc)} 章',
+         f'- 成片：`{video}`，{mmss(total)}（{total:.0f} 秒），{len(sc)} 章'] + prev_note + [
          '- 作者看完本目录后回答文末自查问题；口径审片和改字后的复核都应已在 render 前做完；这里再查出要改的旁白句，改字后交回同一个口径子代理复核，再 render --only 受影响的章。', '',
          '## 章节与旁白', '']
     for si, s in enumerate(sc):

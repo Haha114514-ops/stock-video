@@ -63,6 +63,20 @@ def main():
             P(f'| {r.RD} | ' + ' | '.join(str(yi(g(r, c))) for c in cols) + ' |')
 
     P(f'# facts（最新期 {latest}，对比期 {ly}）')
+    # 检测会计政策变更 / 追溯调整：若最新报告前部提到追溯调整或会计政策变更，提醒东财不同报告期可能混口径（尤其上年 Q4 单季与 TTM）
+    rdir = os.path.join(D, 'reports')
+    if os.path.isdir(rdir):
+        import glob, re
+        hits = []
+        for fp in sorted(glob.glob(os.path.join(rdir, '*_主要会计数据.txt')) + glob.glob(os.path.join(rdir, '*_全文.txt'))):
+            try:
+                head_txt = open(fp, encoding='utf-8', errors='ignore').read(25000)
+                if re.search(r'追溯调整|会计政策变更|重述', head_txt):
+                    hits.append(os.path.basename(fp))
+            except Exception:
+                pass
+        if hits:
+            P(f'\n> **警告（可能存在追溯调整 / 会计政策变更）**：在 `{"`、`".join(hits[:3])}` 前部检测到追溯调整或会计政策变更字样。东财不同报告期可能混口径（如上年同期已调整、上年年报未调整），单季拆分（尤其上年 Q4）与 TTM 请先核对报告原表。')
     table(is_, ['TOTAL_OPERATE_INCOME', 'OPERATE_COST', 'SALE_EXPENSE', 'MANAGE_EXPENSE', 'FINANCE_EXPENSE',
                 'ASSET_IMPAIRMENT_INCOME', 'CREDIT_IMPAIRMENT_INCOME', 'OTHER_INCOME', 'NONBUSINESS_EXPENSE',
                 'OPERATE_PROFIT', 'PARENT_NETPROFIT', 'DEDUCT_PARENT_NETPROFIT'], '利润表')

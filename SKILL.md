@@ -5,7 +5,7 @@ description: 个股/财经视频流水线（数据→故事→旁白→逐帧动
 
 # stock-video —— 财经视频流水线
 
-> **规约版本：SKILL 2026-11-30·57号补丁三十七**（删 12 个已停用旧脚本、精简本行；补口径复核豁免、判断标准参照失真与近四季扣非减值核查、材料员多口径包含与替代来源、画面员中断续跑）｜近期：补丁三十六（港股读表底稿 `extract_facts_hk.py`、`report_cut` 认港股各版式和 A 股季报）、补丁三十五（组件补 `bs_bars` / `vbars` 负值、`render` 前强制 check、`plan_check` 配对降噪）。完整沿革见 `CHANGELOG.md`；改前版本以 git 历史为准，不另存备份。
+> **规约版本：SKILL 2026-11-30·57号补丁三十八**（修 `extract_facts_hk` 每股项/同日股数/收盘高低点、`extract_facts` 追溯调整预警、`fetch_hk` 自动下披露易年报中报、`report_cut` 无文字层预警；`plan_check` / `review_pack` / `motion check` 降噪与补漏）｜近期：补丁三十七（删 12 个停用旧脚本、精简本行、补四项规约细节）、补丁三十六（港股读表底稿 `extract_facts_hk.py`、`report_cut` 认港股各版式和 A 股季报）。完整沿革见 `CHANGELOG.md`；改前版本以 git 历史为准，不另存备份。
 
 ## 目标
 

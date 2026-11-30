@@ -758,6 +758,9 @@ def _layout_rows(si, lay, li):
                 elif ov > 0.3 * small and not (s in s2 or s2 in s):
                     add(('叠', s, s2), '文字叠压', t, f'「{s[:16]}」和「{s2[:16]}」两行字压在一起')
             if any(ch.isdigit() for ch in s):
+                st = s.strip()
+                if re.fullmatch(r'(?:19|20)\d\d年?', st) or (z <= 20 and re.fullmatch(r'-?\d{1,3}(?:\.\d)?%?', st)):
+                    continue   # 坐标轴年份刻度（2019）或小号轴刻度不按"数字先于卡片"报
                 c = ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
                 if any(ca >= 0.35 and _inside(c, cb) for cb, ca in cards): continue
                 weak = any(ca < 0.35 and _inside(c, cb) for cb, ca in cards)
@@ -861,7 +864,10 @@ def check_source(path=None):
             for e in _NUM.findall(s):
                 if re.fullmatch(r'(19|20)\d\d', e) or not (sig(e) or (len(e) >= 3 and '.' not in e)): continue
                 k = _fact_of(e, fnums)
-                if k: seen.add(ln); rows.append((None, ln, 0, '写死的数', f'video.py 第 {ln} 行「{s[:30]}」里的 {e} = facts 的 {k}——用 V("{k}") 拼')); break
+                if k:
+                    seen.add(ln); rows.append((None, ln, 0, '写死的数', f'video.py 第 {ln} 行「{s[:30]}」里的 {e} = facts 的 {k}——用 V("{k}") 拼')); break
+                elif e != '100' and re.search(re.escape(e) + r'\s*(?:亿元|亿|万㎡|万平|元/股)', s):
+                    seen.add(ln); rows.append((None, ln, 0, '写死的数', f'video.py 第 {ln} 行「{s[:30]}」里的 {e} 是写死常量（facts.json 里没有）——先放进 facts.py 冻结再用 V(…) 取')); break
     return sorted(rows, key=lambda r: r[1])
 def check_report(rows):
     """把 check_scenes 的结果合并成人读的几行：同一章连续几条字幕的"只有标题"并成一段"""
