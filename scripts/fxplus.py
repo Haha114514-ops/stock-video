@@ -84,27 +84,37 @@ def camera(f, z=1.0, cx=W / 2, cy=520, box=CONTENT):
 # ---------- 对比 ----------
 def versus(f, t, t0, box, left, right, mode='bars', d=0.9, fmt='{:.1f}', unit='', diff=True, diff_fmt=None,
            vmax=None, a=1.0, size=30, lsize=24, chip_col=GOLD):
-    """两个数放在一起比：left / right = (标签, 值, 颜色)。
+    """两个数（或区间）放在一起比：left / right = (标签, 值, 颜色[, 自定义显示文字])。
+    值可以是单个数字，也可以是区间 (低, 高)（如 (4.0, 6.5) → 柱子画到高值、区间段加亮、字显示"4.0~6.5%"）。
     mode='bars'  两根横条上下排，从左边一起长出来，到位后两端拉虚线、中间弹出差额；
     mode='clash' 两块从左右两边相向推过来，在按比例分好的位置撞上，撞点闪一下，再弹出差额。
-    diff：True 显示差值（右 − 左），'ratio' 显示倍数（右 ÷ 左），'pct' 显示变化率，False 不显示；
+    diff：True 显示差值（右 − 左），'ratio' 显示倍数（右 ÷ 左），'pct' 显示变化率，False 不显示，或直接传自定义字符串；
     diff_fmt 可自己写，接收一个数返回字符串。返回进度 p。"""
     if a <= 0.01 or t < t0: return 0.0
-    (la, va, ca), (lb, vb, cb) = left, right
+    def _unpack(side):
+        lab, v, c = side[0], side[1], side[2]
+        disp = side[3] if len(side) > 3 else None
+        if isinstance(v, (list, tuple)) and len(v) == 2:
+            return lab, float(v[0]), float(v[1]), c, disp or f'{fmt.format(v[0])}~{fmt.format(v[1])}{unit}', True
+        return lab, float(v), float(v), c, disp, False
+    la, va0, va, ca, da, ra = _unpack(left)
+    lb, vb0, vb, cb, db, rb = _unpack(right)
     x0, y0, x1, y1 = box; p = eio(pg(t, t0, d))
-    if diff is True: dv = vb - va; txt = (diff_fmt or (lambda v: ('+' if v >= 0 else '') + fmt.format(v) + unit))(dv)
-    elif diff == 'ratio': dv = vb / va if va else 0; txt = (diff_fmt or (lambda v: f'{v:.1f} 倍'))(dv)
-    elif diff == 'pct': dv = (vb / va - 1) * 100 if va else 0; txt = (diff_fmt or (lambda v: ('+' if v >= 0 else '') + f'{v:.0f}%'))(dv)
+    ma, mb = (va0 + va) / 2, (vb0 + vb) / 2
+    if isinstance(diff, str) and diff not in ('ratio', 'pct'): txt = diff
+    elif diff is True and not (ra or rb): dv = vb - va; txt = (diff_fmt or (lambda v: ('+' if v >= 0 else '') + fmt.format(v) + unit))(dv)
+    elif diff == 'ratio': dv = mb / ma if ma else 0; txt = (diff_fmt or (lambda v: f'{v:.1f} 倍'))(dv)
+    elif diff == 'pct': dv = (mb / ma - 1) * 100 if ma else 0; txt = (diff_fmt or (lambda v: ('+' if v >= 0 else '') + f'{v:.0f}%'))(dv)
     else: txt = None
     q = pg(t, t0 + d, 0.5)
     if mode == 'clash':
-        m = x0 + (x1 - x0) * va / max(1e-9, va + vb); h = y1 - y0
+        m = x0 + (x1 - x0) * ma / max(1e-9, ma + mb); h = y1 - y0
         xa = lerp(x0, m, p); xb = lerp(x1, m, p)
         f.rect((x0, y0, xa - 3, y1), ca, a, r=10); f.rect((xb + 3, y0, x1, y1), cb, a, r=10)
         f.text((x0 + 24, y0 + h * 0.34), la, lsize, TXT, a * p, 'b', 'lm')
-        f.text((x0 + 24, y0 + h * 0.66), fmt.format(va) + unit, size, TXT, a * p, 'n', 'lm')
+        f.text((x0 + 24, y0 + h * 0.66), da or (fmt.format(va) + unit), size, TXT, a * p, 'n', 'lm')
         f.text((x1 - 24, y0 + h * 0.34), lb, lsize, TXT, a * p, 'b', 'rm')
-        f.text((x1 - 24, y0 + h * 0.66), fmt.format(vb) + unit, size, TXT, a * p, 'n', 'rm')
+        f.text((x1 - 24, y0 + h * 0.66), db or (fmt.format(vb) + unit), size, TXT, a * p, 'n', 'rm')
         if p >= 1:
             fl = out(t, t0 + d, 0.45)
             if fl > 0.01:
@@ -113,13 +123,20 @@ def versus(f, t, t0, box, left, right, mode='bars', d=0.9, fmt='{:.1f}', unit=''
         if txt and q > 0:
             f.chip((m, y1 + 18 + 10 * (1 - q)), txt, chip_col, a * q, int(size * 0.85), anchor='c')
         return p
-    vmax = vmax or max(va, vb) * 1.1
+    vmax = vmax or max(va, vb) * 1.1 or 1
     rh = (y1 - y0) / 2; bh = rh * 0.42; ends = []
-    for k, (lab, v, c) in enumerate(((la, va, ca), (lb, vb, cb))):
-        ry = y0 + rh * k; L = (x1 - x0) * max(v, 0) / vmax * p; by = ry + rh * 0.42
+    for k, (lab, v0, v1, c, disp, is_r) in enumerate(((la, va0, va, ca, da, ra), (lb, vb0, vb, cb, db, rb))):
+        ry = y0 + rh * k; L = (x1 - x0) * max(v1, 0) / vmax * p; by = ry + rh * 0.42
         f.text((x0, ry + rh * 0.22), lab, lsize, SUB, a, 'b', 'lm')
-        f.rect((x0, by, x0 + L, by + bh), c, a, r=6)
-        f.text((x0 + L + 14, by + bh / 2), fmt.format(v * p if p < 1 else v) + unit, size, TXT, a * clamp(p * 2 - 0.4), 'n', 'lm')
+        if is_r:
+            L0 = (x1 - x0) * max(v0, 0) / vmax * p
+            f.rect((x0, by, x0 + L0, by + bh), c, a * 0.45, r=6)
+            f.rect((x0 + L0, by, x0 + L, by + bh), c, a, r=4)
+            s = disp
+        else:
+            f.rect((x0, by, x0 + L, by + bh), c, a, r=6)
+            s = disp if disp else (fmt.format(v1 * p if p < 1 else v1) + unit)
+        f.text((x0 + L + 14, by + bh / 2), s, size, TXT, a * clamp(p * 2 - 0.4), 'n', 'lm')
         ends.append((x0 + L, by, by + bh))
     if txt and q > 0:
         (ea, ta, ba), (eb, tb, bb) = ends
@@ -285,18 +302,29 @@ def waterfall(f, t, t0, box, steps, stagger=0.55, d=0.6, vmax=None, vmin=None, f
     if vmin > 0: f.text((x0, y1 + 50), '纵轴截断', 20, DIM, a, 'r', 'lm')
     Y = lambda v: ymap(box, v, vmin, vmax); out_ = []
     if vmin < 0: f.line([(x0, Y(0)), (x1, Y(0))], GRID, 1, 0.6 * a)
+    # 槽宽较窄时自动错行排底部标签、错开相邻小分段数值，避免叠压
+    lsz = lsize if slot >= 90 else max(18, lsize - 2)
+    vsz = vsize if slot >= 90 else max(20, vsize - 4)
+    stagger_lab = any(f.tw(str(r[0]), lsz) > slot - 6 for r in rows)
+    prev_val = None   # (cx, ty, tw)
     for i, (lab, frm, to, v, kind) in enumerate(rows):
         cx = x0 + slot * (i + 0.5); p = eio(pg(t, t_at(i), d)) if t >= t_at(i) else 0.0
         c = (end_col if (end_col and len(tots) > 1 and i == tots[-1]) else total_col) if kind == 'total' else (up_col if v >= 0 else down_col)
         if kind == 'total' and vmin > 0: frm = vmin
         end = lerp(frm, to, p); ya, yb = Y(frm), Y(end)
         top, bot = min(ya, yb), max(ya, yb); out_.append((cx, min(Y(frm), Y(to)), max(Y(frm), Y(to))))
-        f.text((cx, y1 + 24), str(lab), lsize, DIM, a, 'b', 'mm')
+        ly = (y1 + 20 + (24 if (stagger_lab and i % 2 == 1) else 0))
+        f.text((cx, ly), str(lab), lsz, DIM, a, 'b', 'mm')
         if p <= 0: continue
-        f.rect((cx - bw / 2, top, cx + bw / 2, bot), c, a, r=5)
+        f.rect((cx - bw / 2, top, cx + bw / 2, bot), c, a, r=5 if bot - top > 10 else 2)
         s = (('+' if v > 0 else '−' if v < 0 else '') if (signed and kind != 'total') else '') + fmt.format(abs(v) if signed and kind != 'total' else v)
         ty = (top - 20) if (kind == 'total' or v >= 0) else (bot + 22)
-        f.text((cx, ty), s, vsize, TXT if kind == 'total' else c, a * clamp(p * 2 - 0.6), 'n', 'mm')
+        tw = f.tw(s, vsz)
+        if prev_val and abs(cx - prev_val[0]) < (tw + prev_val[2]) / 2 + 8 and abs(ty - prev_val[1]) < vsz + 4:
+            ty = (top - 20) if ty >= bot else (bot + 22)   # 与前一柱数值碰撞时换到另一侧
+            if abs(ty - prev_val[1]) < vsz + 4: ty += (vsz + 6 if ty >= bot else -(vsz + 6))
+        prev_val = (cx, ty, tw)
+        f.text((cx, ty), s, vsz, TXT if kind == 'total' else c, a * clamp(p * 2 - 0.6), 'n', 'mm')
         if connectors and i + 1 < n and p >= 1:
             q = pg(t, t_at(i) + d, 0.3); yc = Y(to)
             f.dash(cx + bw / 2, yc, cx + bw / 2 + (slot - bw) * q, yc, SUB, 2, 0.7 * a, 6, 5)

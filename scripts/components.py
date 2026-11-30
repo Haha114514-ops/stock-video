@@ -124,7 +124,8 @@ def bs_bars(f, t, box, left, right, t0, heads=('有什么', '钱是谁的'), sta
             if p <= 0: continue
             dim = (1 - hla) if hls and (side, i) not in hls else 1.0
             aa = a * p * dim
-            f.rect((box_[0], box_[1] + 1, box_[2], box_[3] - 1), col, aa, r=4)
+            py = 1 if h > 4 else 0
+            f.rect((box_[0], box_[1] + py, box_[2], box_[3] - py), col, aa, r=4 if h > 8 else 1)
             val = fmt.format(v) + unit
             if h >= min_in:
                 f.text((cx, (box_[1] + box_[3]) / 2 - vsize * 0.55), lab, lsize, TXT, aa, 'b', 'mm')
@@ -179,14 +180,66 @@ def year_labels(dates, years):
     return o
 
 
-def hline(f, box, v, lo, hi, p, col=GOLD, label=None, a=1.0, log=False, size=20):
+def hline(f, box, v, lo, hi, p, col=GOLD, label=None, a=1.0, log=False, size=20, ref_price=False):
     """水平参考线（只算利润的参考价、中位数）：p 控制从左往右画出的进度。
-    参考价的 label 写"只算利润的参考价 X（非目标价）"（56号，方法与口径 §2）"""
+    ref_price=True 时若 label 未含"目标价"，自动补"（非目标价）"以防漏标红线 3。"""
     if a <= 0.01 or p <= 0: return
     T = (lambda x: np.log(max(x, lo))) if log else (lambda x: x)
     y = ymap(box, T(v), T(lo), T(hi))
     f.dash(box[0], y, box[0] + (box[2] - box[0]) * p, y, col, 3, a, 12, 8)
-    if label: f.text((box[2] + 12, y), label, size, col, a * clamp(p * 2 - 1), 'b', 'lm')   # 放在图框右侧，不压线；构图时右边留 ~120px
+    if label:
+        if ref_price and '目标价' not in label: label = f'{label}（非目标价）'
+        f.text((box[2] + 12, y), label, size, col, a * clamp(p * 2 - 1), 'b', 'lm')   # 放在图框右侧，不压线；构图时右边留 ~120px
+
+
+def get_v(fx, key, default=None):
+    """按点号从 facts.json 嵌套字典取值（对应 put 写入的键，如 get_v(FX, 'px.y0')）"""
+    d = fx
+    for k in str(key).split('.'):
+        if isinstance(d, dict) and k in d: d = d[k]
+        else: return default
+    return d
+
+
+def gauge(f, t, box, cur, lines, lo=None, hi=None, t0=0.0, stagger=0.45, fmt='{:.1f}', unit='', col=GOLD,
+          a=1.0, title=None, cur_label='当前', cur_t=None, lsize=22):
+    """判断标准刻度尺 / 参考线（持平线、不贵线、便宜线 + 当前值指针）：
+    lines = [(值, 标签, 颜色[, 出现时刻]), ...]。每条参考线依次或按各自时刻亮起，最后当前值滑入到位。
+    自动错开相邻标签避免叠字。返回 {标签: x}。"""
+    if a <= 0.01 or t < t0: return {}
+    x0, y0, x1, y1 = box; ym = (y0 + y1) / 2
+    vals = [cur] + [ln[0] for ln in lines]
+    lo_ = min(vals) - (max(vals) - min(vals) or 1) * 0.2 if lo is None else lo
+    hi_ = max(vals) + (max(vals) - min(vals) or 1) * 0.2 if hi is None else hi
+    if hi_ <= lo_: hi_ = lo_ + 1
+    X = lambda v: x0 + (x1 - x0) * clamp((v - lo_) / (hi_ - lo_))
+    bp = eio(pg(t, t0, 0.5))
+    if title: f.text((x0, y0 + 18), title, 24, SUB, a * bp, 'b', 'lm')
+    # 轨道
+    f.rect((x0, ym - 6, x0 + (x1 - x0) * bp, ym + 6), GRID, a * 0.9, r=6)
+    xs = {}; prev = []
+    for i, ln in enumerate(lines):
+        v, lab = ln[0], ln[1]; c = ln[2] if len(ln) > 2 and ln[2] else SUB
+        tl = ln[3] if len(ln) > 3 and ln[3] is not None else t0 + 0.3 + i * stagger
+        q = pg(t, tl, 0.45)
+        x = X(v); xs[lab] = x
+        if q <= 0: continue
+        f.line([(x, ym - 24), (x, ym + 24)], c, 3, a * q)
+        s = f'{lab} {fmt.format(v)}{unit}'
+        # 若与前一条下方标签水平太近，交替放到下方第二层
+        dy = 44
+        if any(abs(x - px) < (f.tw(s, lsize) + pw) / 2 + 12 and py == dy for px, pw, py in prev):
+            dy = 74
+        prev.append((x, f.tw(s, lsize), dy))
+        f.text((x, ym + dy), s, lsize, c, a * q, 'b', 'mm')
+    ct = cur_t if cur_t is not None else t0 + 0.3 + len(lines) * stagger
+    cp = eio(pg(t, ct, 0.7))
+    if cp > 0:
+        xc = lerp(x0, X(cur), cp)
+        f.rect((x0, ym - 6, xc, ym + 6), col, a * 0.85, r=6)
+        marker(f, xc, ym, col, a * clamp(cp * 2), 9)
+        f.text((xc, ym - 42), f'{cur_label} {fmt.format(cur)}{unit}', lsize + 2, col, a * clamp(cp * 2 - 0.5), 'b', 'mm')
+    return xs
 
 
 def put(fx, key, value, label, quote=None):
@@ -230,8 +283,9 @@ def val_panel(f, t, box, title, vals, st, lo, hi, ticks, t0, xlabels=None, log=T
     f.card(box, a)
     if hl > 0: f.rect(box, None, 0, r=18, outline=GOLD, ow=3, oa=hl)
     x0, y0, x1, y1 = box
-    f.text((x0 + 28, y0 + 34), title, 26, TXT, a, 'b', 'lm')
-    cb = (x0 + 76, y0 + 72, x1 - 270, y1 - 40)
+    f.text((x0 + 28, y0 + 32), title, 26, TXT, a, 'b', 'lm')
+    cb = (x0 + 76, y0 + 78, x1 - 270, y1 - 40)
+    ticks = [tk for tk in (ticks or []) if lo <= tk <= hi] if ticks else ticks
     T = (lambda v: np.log(max(v, lo))) if log else (lambda v: v)
     ly = lambda v: ymap(cb, T(v), T(lo), T(hi))
     bp = pg(t, t0 + 0.2, 0.6)

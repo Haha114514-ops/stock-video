@@ -243,6 +243,9 @@ def main():
             if dur > LONG:
                 longs.append(f'{tag}：约 {dur:.0f} 秒（{len(clean(text))} 字），可以考虑拆成两句')
 
+    if longs:
+        check.append(f'有 {len(longs)} 句估时超过 {LONG:.0f} 秒（见下方「长句」）：省钱模式固定版式下最容易出长静止段，优先拆句或加触发词')
+
     # 红线
     must += R.redlines(lines, pics)
 
